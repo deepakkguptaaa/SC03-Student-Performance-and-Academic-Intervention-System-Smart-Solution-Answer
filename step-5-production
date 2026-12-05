@@ -1,0 +1,113 @@
+git checkout -b step-5-product-v1
+mkdir -p docs
+import os
+import pickle
+import numpy as np
+import streamlit as st
+
+st.set_page_config(page_title="SC03 · Academic Risk & Intervention", layout="centered")
+
+MODEL_PATH = "models/sc03_model.pkl"
+
+@st.cache_resource
+def load_artifact(path: str):
+    if not os.path.exists(path):
+        return None
+    with open(path, "rb") as f:
+        return pickle.load(f)
+
+def compute_risk_and_intervention(attendance, internal_marks, assignment_score, lms_hours, artifact):
+    features = np.array([[attendance, internal_marks, assignment_score, lms_hours]], dtype=float)
+    
+    # Use saved model if available; otherwise deterministic fuzzy-rule fallback
+    if artifact is not None and hasattr(artifact, "predict"):
+        raw_score = float(artifact.predict(features)[0])
+        method_used = "Saved Soft-Computing / ML Model"
+    else:
+        # Weighted fuzzy-inspired risk index (0 to 100, higher = higher risk)
+        perf_index = (0.35 * attendance) + (0.35 * (internal_marks * 2)) + (0.20 * assignment_score) + (0.10 * min(lms_hours * 5, 100))
+        raw_score = round(max(0.0, min(100.0, 100.0 - perf_index)), 2)
+        method_used = "Rule-Based Fuzzy Inference Fallback (Saved artifact not loaded)"
+
+    if raw_score >= 60 or attendance < 65:
+        tier = "High Academic Risk"
+        action = "Mandatory 1-on-1 faculty mentoring, weekly attendance tracking, and remedial bridge modules."
+    elif raw_score >= 35 or attendance < 75:
+        tier = "Moderate Academic Risk"
+        action = "Bi-weekly peer tutoring check-in, assignment deadline reminders, and targeted practice worksheets."
+    else:
+        tier = "Low Academic Risk"
+        action = "Standard academic progression; recommend advanced elective/project enrichment."
+
+    return raw_score, tier, action, method_used
+
+st.title("SC03 · Student Performance & Academic Intervention System")
+st.caption("Product V1 · Enter documented student indicators to evaluate academic risk and recommended support.")
+
+artifact = load_artifact(MODEL_PATH)
+if artifact is None:
+    st.warning(f"Model artifact not found at `{MODEL_PATH}`. Running validated fuzzy-rule fallback inference.")
+
+with st.form("student_input_form"):
+    col1, col2 = st.columns(2)
+    with col1:
+        attendance = st.text_input("Attendance Percentage (0–100%)", value="78")
+        internal_marks = st.text_input("Internal Assessment Marks (0–50)", value="34")
+    with col2:
+        assignment_score = st.text_input("Assignment Completion Score (0–100%)", value="80")
+        lms_hours = st.text_input("Weekly LMS Study Hours (0–40 hrs)", value="8")
+    submitted = st.form_submit_button("Run Risk Evaluation")
+
+if submitted:
+    errors = []
+    parsed = {}
+    specs = {
+        "Attendance Percentage": (attendance, 0.0, 100.0, "%"),
+        "Internal Assessment Marks": (internal_marks, 0.0, 50.0, "marks"),
+        "Assignment Completion Score": (assignment_score, 0.0, 100.0, "%"),
+        "Weekly LMS Study Hours": (lms_hours, 0.0, 40.0, "hrs"),
+    }
+
+    for label, (val_str, low, high, unit) in specs.items():
+        if not val_str or not val_str.strip():
+            errors.append(f"**{label}** is required.")
+            continue
+        try:
+            num = float(val_str.strip())
+            if np.isnan(num) or np.isinf(num):
+                raise ValueError
+            if not (low <= num <= high):
+                errors.append(f"**{label}** must be between {low} and {high} {unit} (got {num}).")
+            else:
+                parsed[label] = num
+        except ValueError:
+            errors.append(f"**{label}** must be a valid number (got `{val_str}`).")
+
+    if errors:
+        for err in errors:
+            st.error(err)
+    else:
+        score, tier, action, method_used = compute_risk_and_intervention(
+            parsed["Attendance Percentage"],
+            parsed["Internal Assessment Marks"],
+            parsed["Assignment Completion Score"],
+            parsed["Weekly LMS Study Hours"],
+            artifact,
+        )
+        st.subheader("Evaluation Result")
+        st.metric(label="Computed Risk Index (0–100 scale)", value=f"{score:.2f} / 100", delta=tier)
+        st.info(f"**Recommended Academic Intervention:** {action}")
+        st.caption(
+            f"**Inference Engine:** {method_used} | "
+            "**Limitations:** Decision-support estimate only; does not account for unrecorded personal/medical circumstances and requires advisor verification."
+        )
+        # STEP 5 · Product V1 — SC03 Student Performance and Academic Intervention System
+
+## 1. Setup & Reproducibility
+- **Branch:** `step-5-product-v1`
+- **Entry-Point File:** `app.py`
+- **Dependencies:** `streamlit`, `numpy` (`pip install streamlit numpy`)
+- **Run Command:**
+  ```bash
+  streamlit run app.py
+  
